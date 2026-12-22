@@ -43,6 +43,7 @@ class Shazam extends \ExternalModules\AbstractExternalModule
             $js_users = json_decode($this->getProjectSetting(self::KEY_USER_JS),true);
             return empty($js_users) ? [] : $js_users;
         }
+        return [];
     }
 
 
@@ -58,7 +59,7 @@ class Shazam extends \ExternalModules\AbstractExternalModule
         if($user->isSuperUser() && $this->getSystemSetting('enable-add-user-javascript-permissions')) {
             $existing_users = $this->getJavascriptUsers();
 
-            if(in_array($username, $existing_users)){
+            if(in_array($username, $existing_users, true)){
                 $this->emDebug("Error, username {$username} exists within existing users, update choices");
             } else {
                 array_push($existing_users, $username);
@@ -84,8 +85,8 @@ class Shazam extends \ExternalModules\AbstractExternalModule
         if($user->isSuperUser() && $this->getSystemSetting('enable-add-user-javascript-permissions')) {
             $existing_users = $this->getJavascriptUsers();
 
-            $index = array_search($username, $existing_users);
-            if(isset($index)) {
+            $index = array_search($username, $existing_users, true);
+            if($index !== false) {
                 unset($existing_users[$index]);
                 $re_index = array_values($existing_users); //necessary to prevent conversion to object upon encoding
                 $this->setProjectSetting(self::KEY_USER_JS, json_encode($re_index));
@@ -115,7 +116,8 @@ class Shazam extends \ExternalModules\AbstractExternalModule
             if(!empty($filtered)) {
                 foreach ($filtered as $key => $val) {
                     if($val !== $user->getUsername()) { //User shouldn't be able to add themselves
-                        $html .= "<option value={$val}>{$val}</option>";
+                        $safe_val = htmlspecialchars((string) $val, ENT_QUOTES, 'UTF-8');
+                        $html .= "<option value=\"{$safe_val}\">{$safe_val}</option>";
                     }
                 }
             }
@@ -135,10 +137,12 @@ class Shazam extends \ExternalModules\AbstractExternalModule
             $html = '';
             if(!empty($users)){
                 foreach($users as $index => $user){
+                    $safe_user = htmlspecialchars((string) $user, ENT_QUOTES, 'UTF-8');
+                    $safe_index = (int) $index;
                     $html .= "
                         <tr>
-                            <td id='user-{$index}'>{$user}</td>
-                            <td><button class ='btn btn-xs btn-danger removeUser' id={$index}>Remove</button></td>
+                            <td id='user-{$safe_index}'>{$safe_user}</td>
+                            <td><button class ='btn btn-xs btn-danger removeUser' id={$safe_index}>Remove</button></td>
                         </tr>";
                 }
             }
@@ -410,21 +414,23 @@ class Shazam extends \ExternalModules\AbstractExternalModule
         }
 
         $js_url = $this->getUrl("js/shazam.js");
+        $safe_js_url = htmlspecialchars((string) $js_url, ENT_QUOTES, 'UTF-8');
+        $json_flags = JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP;
         $console_log = $this->getProjectSetting("enable-project-console-logging");
 
         // Highlight shazam fields on the page
         ?>
-        <script src='<?php echo $js_url; ?>'></script>
+        <script src='<?php echo $safe_js_url; ?>'></script>
         <script>
             if (typeof Shazam === "undefined") {
                 alert("This page uses an external module called 'Shazam' but due to a configuration error " +
                     "the module is not loading the required javascript library correctly.\n\n" +
                     "There is a parameter in the system configuration page (under External Modules) you might try changing " +
                     "and see if that makes a difference.\n\nPlease notify the project administrator.\n\n" +
-                    "URL: <?php echo $js_url ?>"
+                    "URL: " + <?php echo json_encode((string) $js_url, $json_flags); ?>
                 );
             } else {
-                Shazam.fields = <?php echo json_encode($this->shazam_instruments[$instrument]); ?>;
+                Shazam.fields = <?php echo json_encode($this->shazam_instruments[$instrument], $json_flags); ?>;
                 Shazam.isDev = <?php echo $console_log ? 1 : 0; ?>;
                 $(document).ready(function () {
                     Shazam.highlightFields();
@@ -492,7 +498,8 @@ class Shazam extends \ExternalModules\AbstractExternalModule
                 );
 
                 if (!empty($params['css'])) {
-                    print "<style>" . $params['css'] . "</style>";
+                    $safe_css = self::sanitizeCss((string) $params['css']);
+                    print "<style>" . $safe_css . "</style>";
                 }
                 if (!empty($params['javascript'])) {
                     print "<script type='text/javascript'>" . $params['javascript'] . "</script>";
@@ -508,6 +515,8 @@ class Shazam extends \ExternalModules\AbstractExternalModule
 
             // Get shazam js url
             $jsUrl = $skipApi ? $this->getUrl("js/shazam.js") : $this->getUrl('js/shazam.js', false, true);
+            $safeJsUrl = htmlspecialchars((string) $jsUrl, ENT_QUOTES, 'UTF-8');
+            $json_flags = JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP;
 
             // Inject JavaScript.
             if ($inline) {
@@ -515,7 +524,7 @@ class Shazam extends \ExternalModules\AbstractExternalModule
                 echo "<script type=\"text/javascript\">\n$jsText\n</script>";
             }
             else {
-                echo "<script type=\"text/javascript\" src=\"$jsUrl\"></script>";
+                echo "<script type=\"text/javascript\" src=\"$safeJsUrl\"></script>";
             }
 
             ?>
@@ -525,14 +534,14 @@ class Shazam extends \ExternalModules\AbstractExternalModule
                         alert("This page uses an external module called 'Shazam' but due to a configuration error " +
                             "the module is not loading the required javascript library correctly.\n\n" +
                             "Please notify the project administrator to check the configuration options for the module.\n\n" +
-                            "URL: <?php echo $jsUrl ?>"
+                            "URL: " + <?php echo json_encode((string) $jsUrl, $json_flags); ?>
                         );
                     } else {
                         $(document).ready(function () {
-                            Shazam.params       = <?php print json_encode($shazamParams); ?>;
+                            Shazam.params       = <?php print json_encode($shazamParams, $json_flags); ?>;
                             Shazam.isDev        = <?php echo $consoleLog ? 1 : 0; ?>;
-                            Shazam.displayIcons = <?php print json_encode($this->getProjectSetting("shazam-display-icons")); ?>;
-                            Shazam.isSurvey     = <?php print json_encode($isSurvey); ?>;
+                            Shazam.displayIcons = <?php print json_encode($this->getProjectSetting("shazam-display-icons"), $json_flags); ?>;
+                            Shazam.isSurvey     = <?php print json_encode($isSurvey, $json_flags); ?>;
                             setTimeout(function(){ Shazam.Transform(); }, 1);
                         });
                     }
@@ -581,7 +590,9 @@ class Shazam extends \ExternalModules\AbstractExternalModule
 	    foreach ($this->available_descriptive_fields as $field_name => $label) {
 	        // $label = preg_replace('/[\W+ ]/',"_",$label);
 	        // $label = preg_replace('/[\n\r]'/, "<br>", $label);
-	        $html .= "<a class='dropdown-item' data-field-name='$field_name' href='#'>[$field_name] " . $label . "</a>";
+            $safe_field = htmlspecialchars((string) $field_name, ENT_QUOTES, 'UTF-8');
+            $safe_label = htmlspecialchars((string) $label, ENT_QUOTES, 'UTF-8');
+	        $html .= "<a class='dropdown-item' data-field-name='$safe_field' href='#'>[$safe_field] " . $safe_label . "</a>";
         }
         $html .= "<div class='dropdown-divider'></div>";
 		$html .= "<div class='dropdown-header shazam-descriptive'>Create a new descriptive field for it to appear here</div>";
@@ -608,8 +619,8 @@ class Shazam extends \ExternalModules\AbstractExternalModule
         $last_modified_by = $config[self::KEY_CONFIG_METADATA]['last_modified_by'];
         $comment = empty($config[self::KEY_CONFIG_METADATA]['save_comment']) ? "No comment" : $config[self::KEY_CONFIG_METADATA]['save_comment'];
 
-        $result = "[$last_modified] " . strip_tags2($comment);
-        if ($include_last_modified) $result .= " ($last_modified_by)";
+        $result = "[" . htmlspecialchars((string) $last_modified, ENT_QUOTES, 'UTF-8') . "] " . htmlspecialchars(strip_tags2($comment), ENT_QUOTES, 'UTF-8');
+        if ($include_last_modified) $result .= " (" . htmlspecialchars((string) $last_modified_by, ENT_QUOTES, 'UTF-8') . ")";
         return $result;
     }
 
@@ -654,7 +665,7 @@ class Shazam extends \ExternalModules\AbstractExternalModule
 
             $status = $details['status'];
             $data[] = array(
-                $field_name,
+                htmlspecialchars((string) $field_name, ENT_QUOTES, 'UTF-8'),
                 $instrument,
                 ($status == 0 ? '<h6><span class="badge badge-secondary">Inactive</span></h6>' : '<h6><span class="badge badge-success">Active</span></h6>'),
                 self::getActionButton($status)
@@ -745,6 +756,32 @@ class Shazam extends \ExternalModules\AbstractExternalModule
         return $rows;
     }
 
+
+    /**
+     * Neutralize any <style> or </style> tag sequences (including nested reconstruction
+     * payloads like "</sty<style>le>") so custom CSS cannot break out of a <style> block.
+     *
+     * @param string $css
+     * @return string
+     */
+    public static function sanitizeCss($css)
+    {
+        $css = (string) $css;
+        $pattern = '/<\s*\/?\s*style\b[^>]*>?/i';
+        // Loop until fixed point so nested tags cannot recombine into </style>
+        do {
+            $prev = $css;
+            $css = preg_replace($pattern, '', $css);
+            if ($css === null) {
+                return '';
+            }
+        } while ($css !== $prev);
+
+        // Also neutralize any remaining opening/closing style tag marker (e.g. "</style")
+        $css = preg_replace('/<\s*\/\s*style/i', '<\\/style', $css);
+        $css = preg_replace('/<\s*style/i', '<\\style', $css);
+        return $css === null ? '' : $css;
+    }
 
     # defines criteria to judge someone is on a development box or not
     public static function isDev()
