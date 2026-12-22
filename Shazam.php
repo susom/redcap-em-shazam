@@ -498,7 +498,7 @@ class Shazam extends \ExternalModules\AbstractExternalModule
                 );
 
                 if (!empty($params['css'])) {
-                    $safe_css = preg_replace('/<\s*\/?\s*style\b[^>]*>?/i', '', (string) $params['css']);
+                    $safe_css = self::sanitizeCss((string) $params['css']);
                     print "<style>" . $safe_css . "</style>";
                 }
                 if (!empty($params['javascript'])) {
@@ -756,6 +756,32 @@ class Shazam extends \ExternalModules\AbstractExternalModule
         return $rows;
     }
 
+
+    /**
+     * Neutralize any <style> or </style> tag sequences (including nested reconstruction
+     * payloads like "</sty<style>le>") so custom CSS cannot break out of a <style> block.
+     *
+     * @param string $css
+     * @return string
+     */
+    public static function sanitizeCss($css)
+    {
+        $css = (string) $css;
+        $pattern = '/<\s*\/?\s*style\b[^>]*>?/i';
+        // Loop until fixed point so nested tags cannot recombine into </style>
+        do {
+            $prev = $css;
+            $css = preg_replace($pattern, '', $css);
+            if ($css === null) {
+                return '';
+            }
+        } while ($css !== $prev);
+
+        // Also neutralize any remaining opening/closing style tag marker (e.g. "</style")
+        $css = preg_replace('/<\s*\/\s*style/i', '<\\/style', $css);
+        $css = preg_replace('/<\s*style/i', '<\\style', $css);
+        return $css === null ? '' : $css;
+    }
 
     # defines criteria to judge someone is on a development box or not
     public static function isDev()

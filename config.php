@@ -308,7 +308,7 @@ if ($_SERVER['REQUEST_METHOD']=='POST') {
 
             $params = array(
                 'html'       => filter_tags($raw_html),
-                'css'        => preg_replace('/<\s*\/?\s*style\b[^>]*>?/i', '', $raw_css),
+                'css'        => Shazam::sanitizeCss($raw_css),
                 'javascript' => $raw_js,
                 'status'     => $status
             );
