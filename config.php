@@ -5,6 +5,7 @@ namespace Stanford\Shazam;
 /** @var Shazam $module */
 
 $module->loadConfig();
+// framework-version is 9 (>= 7), so $module->getUser() is supported
 $user = $module->getUser();
 
 // Require design rights or super user privileges to access or mutate Shazam configuration
@@ -14,9 +15,16 @@ if (!$user || (!$user->hasDesignRights() && !$user->isSuperUser())) {
     exit();
 }
 
-$csrf_token = method_exists($module, 'getCSRFToken')
-    ? $module->getCSRFToken()
-    : (class_exists('\System') && method_exists('\System', 'getCsrfToken') ? \System::getCsrfToken() : '');
+// Use a module-owned session CSRF token because REDCap's System::checkCsrfToken() runs in
+// redcap_connect.php before EM pages execute, rotates $_SESSION['redcap_csrf_token'], and
+// unsets $_POST['redcap_csrf_token'] / $_GET['redcap_csrf_token'].
+if (session_status() === PHP_SESSION_NONE && !headers_sent()) {
+    session_start();
+}
+if (empty($_SESSION['shazam_csrf_token']) || !is_string($_SESSION['shazam_csrf_token'])) {
+    $_SESSION['shazam_csrf_token'] = bin2hex(random_bytes(32));
+}
+$shazamCsrf = $_SESSION['shazam_csrf_token'];
 
 /**
  * Handle calls from the configuration page
@@ -24,17 +32,17 @@ $csrf_token = method_exists($module, 'getCSRFToken')
 if ($_SERVER['REQUEST_METHOD']=='POST') {
 	$module->emDebug($_POST, "DEBUG", "INCOMING POST");
 
-    // Defense-in-depth CSRF verification (REDCap EM framework also enforces CSRF when not in no-csrf-pages)
-    if (is_string($csrf_token) && $csrf_token !== '') {
-        $submitted_csrf = isset($_POST['redcap_csrf_token']) && is_string($_POST['redcap_csrf_token'])
-            ? $_POST['redcap_csrf_token']
-            : '';
-        if (!hash_equals($csrf_token, $submitted_csrf)) {
-            http_response_code(403);
-            header('Content-Type: application/json');
-            print json_encode(array('error' => 'Invalid CSRF token'));
-            exit();
-        }
+    $submitted_csrf = '';
+    if (isset($_POST['shazam_csrf_token']) && is_string($_POST['shazam_csrf_token'])) {
+        $submitted_csrf = $_POST['shazam_csrf_token'];
+    } elseif (isset($_SERVER['HTTP_X_CSRF_TOKEN']) && is_string($_SERVER['HTTP_X_CSRF_TOKEN'])) {
+        $submitted_csrf = $_SERVER['HTTP_X_CSRF_TOKEN'];
+    }
+    if (!hash_equals($shazamCsrf, $submitted_csrf)) {
+        http_response_code(403);
+        header('Content-Type: application/json');
+        print json_encode(array('error' => 'Invalid CSRF token'));
+        exit();
     }
 
 	// Parse required fields
@@ -254,7 +262,7 @@ if ($_SERVER['REQUEST_METHOD']=='POST') {
                 Shazam.config      = <?php echo json_encode($module->config[$field_name], $json_flags); ?>;
                 Shazam.fields      = <?php echo json_encode(array_keys($instrument_fields), $json_flags); ?>;
                 Shazam.js_users    = <?php echo json_encode($module->getJavascriptUsers(), $json_flags); ?>;
-                Shazam.csrfToken   = <?php echo json_encode($csrf_token, $json_flags); ?>;
+                Shazam.csrfToken   = <?php echo json_encode($shazamCsrf, $json_flags); ?>;
                 Shazam.prepareEditors();
             </script>
             <?php
@@ -495,7 +503,10 @@ require_once APP_PATH_DOCROOT . 'ProjectGeneral/header.php';
 </div>
 
 <form id="action-form" name="action" class="hidden" method="POST">
-    <input type="hidden" name="redcap_csrf_token" value="<?php echo htmlspecialchars((string) $csrf_token, ENT_QUOTES, 'UTF-8'); ?>">
+    <input type="hidden" name="shazam_csrf_token" value="<?php echo htmlspecialchars($shazamCsrf, ENT_QUOTES, 'UTF-8'); ?>">
+    <?php if (method_exists($module, 'getCSRFToken')) { ?>
+    <input type="hidden" name="redcap_csrf_token" value="<?php echo htmlspecialchars((string) $module->getCSRFToken(), ENT_QUOTES, 'UTF-8'); ?>">
+    <?php } ?>
 </form>
 
 <script src="<?php echo $module->getUrl('js/config.js'); ?>"></script>

@@ -258,7 +258,7 @@ Shazam.save = function(callback) {
         "params": Shazam.config
     };
     if (Shazam.csrfToken) {
-        data.redcap_csrf_token = Shazam.csrfToken;
+        data.shazam_csrf_token = Shazam.csrfToken;
     }
 
     // data.params['status'] = 1;
